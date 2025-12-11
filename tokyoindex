@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>Tokyo Trip</title>
+    
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Vue 3 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <!-- 引入 Icons (FontAwesome) -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <style>
+        /* 北歐風字體與全域設定 */
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+            background-color: #F9F9F7; /* 暖灰米色背景 */
+            color: #334155; /* 岩石灰文字 */
+            padding-bottom: 90px;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .safe-top { padding-top: env(safe-area-inset-top); }
+        
+        /* 極簡卡片風格：無陰影，僅細邊框或極淡陰影 */
+        .nordic-card {
+            background-color: white;
+            border: 1px solid #E2E8F0;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.02);
+        }
+        
+        /* 隱藏滾動條 */
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        
+        /* 底部導航：毛玻璃感減弱，強調線條 */
+        .nordic-nav {
+            background: rgba(255, 255, 255, 0.95);
+            border-top: 1px solid #E2E8F0;
+            padding-bottom: env(safe-area-inset-bottom);
+        }
+
+        /* 輸入框移除預設樣式 */
+        input, select { outline: none; background: transparent; }
+        
+        /* 頁面切換動畫 */
+        .fade-enter-active, .fade-leave-active { transition: opacity 0.2s ease; }
+        .fade-enter-from, .fade-leave-to { opacity: 0; }
+    </style>
+</head>
+<body class="safe-top h-screen flex flex-col">
+
+    <div id="app" class="h-full">
+
+        <!-- Header: 極簡純文字 -->
+        <header class="px-6 py-5 flex justify-between items-end bg-[#F9F9F7] sticky top-0 z-20">
+            <h1 class="text-2xl font-light tracking-widest text-slate-700">
+                TOKYO<span class="text-xs font-bold text-slate-400 ml-1 align-top">TRIP</span>
+            </h1>
+            <button @click="resetData" class="text-[10px] text-slate-300 tracking-widest uppercase hover:text-slate-500 transition">Reset</button>
+        </header>
+
+        <!-- 1. 行程表頁面 -->
+        <div v-if="currentTab === 'schedule'" class="px-5 animate-fade">
+            <!-- 天數選擇器：藥丸形狀 -->
+            <div class="flex overflow-x-auto hide-scrollbar gap-2 mb-6 pb-2">
+                <button 
+                    v-for="(day, index) in itinerary" 
+                    :key="index"
+                    @click="currentDayIndex = index"
+                    class="px-5 py-2 rounded-full whitespace-nowrap text-xs tracking-wider transition-all border"
+                    :class="currentDayIndex === index ? 'bg-slate-700 text-white border-slate-700' : 'bg-white text-slate-400 border-transparent'"
+                >
+                    DAY {{ index + 1 }}
+                </button>
+                <button @click="addDay" class="px-4 py-2 rounded-full bg-slate-100 text-slate-400 text-xs border border-transparent">
+                    <i class="fa-solid fa-plus"></i>
+                </button>
+            </div>
+
+            <div class="space-y-3">
+                <div v-for="(event, idx) in itinerary[currentDayIndex].events" :key="idx" class="nordic-card p-5 rounded-xl relative">
+                    <button @click="removeEvent(idx)" class="absolute top-3 right-3 text-slate-200 hover:text-red-400 transition">
+                        <i class="fa-solid fa-times"></i>
+                    </button>
+                    
+                    <div class="flex gap-4">
+                        <!-- 時間軸視覺 -->
+                        <div class="flex flex-col items-center pt-1">
+                            <input type="time" v-model="event.time" class="text-xs font-mono text-slate-400 mb-2">
+                            <div class="w-px h-full bg-slate-100"></div>
+                        </div>
+                        
+                        <div class="flex-1">
+                            <input type="text" v-model="event.location" placeholder="地點" class="w-full text-lg font-medium text-slate-700 mb-1 placeholder-slate-200">
+                            <input type="text" v-model="event.note" placeholder="備註事項..." class="w-full text-sm text-slate-400 mb-4 placeholder-slate-200 font-light">
+                            
+                            <!-- 導航按鈕：低調的灰藍色 -->
+                            <a :href="getMapLink(event.location)" target="_blank" class="inline-flex items-center text-xs font-bold text-slate-500 bg-slate-100 px-3 py-2 rounded hover:bg-slate-200 transition">
+                                <i class="fa-solid fa-location-arrow mr-2 text-slate-400"></i> MAP
+                            </a>
+                        </div>
+                    </div>
+                </div>
+
+                <button @click="addEvent" class="w-full py-4 rounded-xl border border-dashed border-slate-300 text-slate-400 text-sm tracking-widest hover:border-slate-400 hover:text-slate-500 transition">
+                    + NEW PLAN
+                </button>
+            </div>
+        </div>
+
+        <!-- 2. 匯率計算頁面 -->
+        <div v-if="currentTab === 'currency'" class="px-5 pt-2 animate-fade">
+            <!-- 匯率卡片 -->
+            <div class="nordic-card p-8 rounded-2xl mb-6 text-center">
+                <div class="text-[10px] tracking-widest text-slate-400 uppercase mb-2">Exchange Rate</div>
+                <div class="flex justify-center items-end gap-2 mb-8">
+                    <span class="text-sm text-slate-400 pb-1">¥1 =</span>
+                    <input type="number" step="0.001" v-model="rate" class="w-16 text-center text-2xl font-light border-b border-slate-200 text-slate-600 focus:border-slate-400">
+                    <span class="text-sm text-slate-400 pb-1">NTD</span>
+                </div>
+
+                <div class="mb-8">
+                    <input type="number" v-model="jpyAmount" class="w-full text-5xl font-light text-slate-800 text-center placeholder-slate-100" placeholder="0">
+                    <div class="text-xs text-slate-400 mt-2 tracking-widest">JPY</div>
+                </div>
+
+                <div class="bg-slate-800 text-white rounded-xl p-4 flex justify-between items-center">
+                    <span class="text-xs text-slate-400 tracking-wider">TWD</span>
+                    <span class="text-2xl font-light tracking-wide">NT$ {{ Math.round(jpyAmount * rate).toLocaleString() }}</span>
+                </div>
+            </div>
+
+            <!-- 信用卡推薦 -->
+            <div class="flex justify-between items-end mb-3 px-1">
+                <h3 class="text-sm font-bold text-slate-700 tracking-wide">BEST CARD</h3>
+                <span class="text-[10px] text-slate-400">Auto Sort</span>
+            </div>
+            
+            <div class="space-y-2">
+                <div v-for="card in sortedCards" :key="card.name" class="nordic-card px-5 py-4 rounded-xl flex justify-between items-center transition-all" :class="{'border-l-4 border-l-[#8DA399]': card === sortedCards[0]}">
+                    <div class="flex items-center gap-4">
+                        <!-- 卡片圖示改為極簡圓點 -->
+                        <div class="w-2 h-2 rounded-full" :class="card.color"></div>
+                        <div>
+                            <div class="text-sm font-medium text-slate-700">{{ card.name }}</div>
+                            <div class="text-[10px] text-slate-400 tracking-wide">{{ card.reward }}% REWARD</div>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <div class="text-sm font-medium text-slate-600">NT$ {{ calculateCost(card).toLocaleString() }}</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 編輯區塊收合 -->
+            <div class="mt-8">
+                <details class="group">
+                    <summary class="list-none text-center text-[10px] text-slate-300 cursor-pointer uppercase tracking-widest hover:text-slate-500">Edit Cards</summary>
+                    <div class="mt-4 p-4 bg-white border border-slate-100 rounded-xl space-y-2">
+                        <div v-for="(card, i) in creditCards" :key="i" class="flex gap-2">
+                            <input v-model="card.name" class="w-1/2 p-2 bg-slate-50 rounded text-xs text-slate-600" placeholder="Card Name">
+                            <input v-model="card.reward" type="number" step="0.1" class="w-1/4 p-2 bg-slate-50 rounded text-xs text-slate-600" placeholder="%">
+                            <select v-model="card.color" class="w-1/4 p-2 bg-slate-50 rounded text-xs text-slate-600">
+                                <option value="bg-slate-400">Gray</option>
+                                <option value="bg-[#8DA399]">Sage</option>
+                                <option value="bg-[#D4A373]">Sand</option>
+                                <option value="bg-[#7D9D9C]">Blue</option>
+                            </select>
+                        </div>
+                    </div>
+                </details>
+            </div>
+        </div>
+
+        <!-- 3. 分帳系統頁面 -->
+        <div v-if="currentTab === 'split'" class="px-5 pt-2 animate-fade">
+            
+            <!-- 結算結果：深色塊 -->
+            <div class="bg-slate-700 text-white p-6 rounded-2xl mb-6 shadow-sm">
+                <h3 class="text-[10px] text-slate-300 tracking-widest uppercase mb-1">Total Per Person</h3>
+                <div class="text-3xl font-light mb-6">¥ {{ Math.round(totalExpense / travelers.length || 0).toLocaleString() }}</div>
+                <div class="space-y-3">
+                    <div v-for="person in travelers" :key="person" class="flex justify-between items-center text-sm border-b border-slate-600 pb-2 last:border-0">
+                        <span class="font-light text-slate-200">{{ person }}</span>
+                        <span :class="getBalance(person) > 0 ? 'text-[#A3C9A8]' : 'text-[#E0B1CB]'" class="font-medium">
+                            {{ getBalance(person) > 0 ? '+' : '' }} {{ getBalance(person).toLocaleString() }}
+                        </span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 新增記帳：極簡輸入 -->
+            <div class="nordic-card p-5 rounded-2xl mb-8">
+                <div class="flex gap-3 mb-3">
+                    <select v-model="newExpense.payer" class="bg-slate-50 px-3 py-3 rounded-lg text-sm font-medium text-slate-600 w-1/3">
+                        <option disabled value="">Payer</option>
+                        <option v-for="p in travelers" :value="p">{{ p }}</option>
+                    </select>
+                    <input type="number" v-model="newExpense.amount" placeholder="Amount (¥)" class="bg-slate-50 px-3 py-3 rounded-lg text-sm font-medium w-2/3">
+                </div>
+                <div class="flex gap-3">
+                    <input type="text" v-model="newExpense.desc" placeholder="Description (e.g. Dinner)" class="bg-slate-50 px-3 py-3 rounded-lg text-sm w-full">
+                    <button @click="addExpense" class="bg-slate-800 text-white px-5 rounded-lg text-sm hover:bg-slate-700 transition">
+                        <i class="fa-solid fa-plus"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 紀錄列表 -->
+            <div class="flex justify-between items-end mb-3 px-1">
+                <h3 class="text-sm font-bold text-slate-700 tracking-wide">HISTORY</h3>
+            </div>
+
+            <div class="space-y-2 pb-24">
+                <div v-for="(exp, i) in expenses" :key="i" class="nordic-card px-5 py-4 rounded-xl flex justify-between items-center group">
+                    <div>
+                        <div class="text-sm font-medium text-slate-700">{{ exp.desc }}</div>
+                        <div class="text-[10px] text-slate-400 mt-1">
+                            <span class="bg-slate-100 px-1.5 py-0.5 rounded text-slate-500">{{ exp.payer }}</span> paid
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-4">
+                        <span class="text-sm font-light text-slate-800">¥ {{ parseInt(exp.amount).toLocaleString() }}</span>
+                        <button @click="expenses.splice(i, 1)" class="text-slate-200 hover:text-red-400 transition text-xs opacity-0 group-hover:opacity-100">
+                            <i class="fa-solid fa-trash"></i>
+                        </button>
+                    </div>
+                </div>
+                <div v-if="expenses.length === 0" class="text-center text-slate-300 py-8 text-xs font-light tracking-wide">
+                    NO EXPENSES YET
+                </div>
+            </div>
+            
+            <!-- 設定人數 -->
+            <div class="mb-4 px-2">
+                 <div class="text-[10px] text-slate-300 uppercase tracking-widest mb-1">Travelers (Split by comma)</div>
+                 <input v-model="travelerInput" @blur="updateTravelers" class="w-full bg-transparent border-b border-slate-200 py-1 text-sm text-slate-600 focus:border-slate-400" placeholder="Me, Friend A">
+            </div>
+        </div>
+
+        <!-- 底部導航 -->
+        <nav class="fixed bottom-0 w-full nordic-nav flex justify-around items-center pt-4 z-50">
+            <button @click="currentTab = 'schedule'" class="flex flex-col items-center gap-1 w-1/3 group">
+                <i class="fa-solid fa-calendar text-lg transition-colors" :class="currentTab === 'schedule' ? 'text-slate-800' : 'text-slate-300'"></i>
+                <span class="text-[9px] font-bold tracking-widest uppercase mt-1" :class="currentTab === 'schedule' ? 'text-slate-800' : 'text-slate-300'">Plan</span>
+            </button>
+            <button @click="currentTab = 'currency'" class="flex flex-col items-center gap-1 w-1/3 group">
+                <i class="fa-solid fa-calculator text-lg transition-colors" :class="currentTab === 'currency' ? 'text-slate-800' : 'text-slate-300'"></i>
+                <span class="text-[9px] font-bold tracking-widest uppercase mt-1" :class="currentTab === 'currency' ? 'text-slate-800' : 'text-slate-300'">Rate</span>
+            </button>
+            <button @click="currentTab = 'split'" class="flex flex-col items-center gap-1 w-1/3 group">
+                <i class="fa-solid fa-wallet text-lg transition-colors" :class="currentTab === 'split' ? 'text-slate-800' : 'text-slate-300'"></i>
+                <span class="text-[9px] font-bold tracking-widest uppercase mt-1" :class="currentTab === 'split' ? 'text-slate-800' : 'text-slate-300'">Bill</span>
+            </button>
+        </nav>
+
+    </div>
+
+    <script>
+        const { createApp, ref, computed, watch, onMounted } = Vue;
+
+        createApp({
+            setup() {
+                const currentTab = ref('schedule');
+                
+                // --- 行程功能 ---
+                const currentDayIndex = ref(0);
+                const itinerary = ref([
+                    { events: [{ time: '10:00', location: 'Narita Airport', note: 'Pick up JR Pass' }] }
+                ]);
+
+                const addDay = () => itinerary.value.push({ events: [] });
+                const addEvent = () => itinerary.value[currentDayIndex.value].events.push({ time: '12:00', location: '', note: '' });
+                const removeEvent = (idx) => itinerary.value[currentDayIndex.value].events.splice(idx, 1);
+                const getMapLink = (loc) => loc ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(loc)}` : '#';
+
+                // --- 匯率功能 ---
+                const rate = ref(0.215); 
+                const jpyAmount = ref('');
+                const creditCards = ref([
+                    { name: 'Card A', reward: 3.0, color: 'bg-[#8DA399]' }, // 鼠尾草綠
+                    { name: 'Card B', reward: 2.0, color: 'bg-[#7D9D9C]' }, // 灰藍色
+                    { name: 'Cash', reward: 0, color: 'bg-slate-400' }
+                ]);
+
+                const sortedCards = computed(() => {
+                    return [...creditCards.value].sort((a, b) => b.reward - a.reward);
+                });
+
+                const calculateCost = (card) => {
+                    if (!jpyAmount.value) return 0;
+                    const twd = jpyAmount.value * rate.value;
+                    const discount = twd * (card.reward / 100);
+                    return Math.round(twd - discount);
+                };
+
+                // --- 分帳功能 ---
+                const travelerInput = ref('Me, Friend');
+                const travelers = computed(() => travelerInput.value.split(/[,，]/).map(t => t.trim()).filter(t => t));
+                const expenses = ref([]);
+                const newExpense = ref({ payer: '', amount: '', desc: '' });
+
+                const updateTravelers = () => { };
+
+                const addExpense = () => {
+                    if (!newExpense.value.payer || !newExpense.value.amount) return alert('Input Required');
+                    expenses.value.unshift({ ...newExpense.value });
+                    newExpense.value.amount = '';
+                    newExpense.value.desc = '';
+                };
+
+                const totalExpense = computed(() => expenses.value.reduce((sum, item) => sum + Number(item.amount), 0));
+
+                const getBalance = (person) => {
+                    const paid = expenses.value
+                        .filter(e => e.payer === person)
+                        .reduce((sum, e) => sum + Number(e.amount), 0);
+                    const shouldPay = totalExpense.value / travelers.value.length;
+                    return Math.round(paid - shouldPay);
+                };
+
+                // --- 儲存系統 ---
+                onMounted(() => {
+                    const savedData = localStorage.getItem('tokyoTripDataNordic');
+                    if (savedData) {
+                        const data = JSON.parse(savedData);
+                        itinerary.value = data.itinerary || itinerary.value;
+                        rate.value = data.rate || 0.215;
+                        creditCards.value = data.creditCards || creditCards.value;
+                        expenses.value = data.expenses || [];
+                        travelerInput.value = data.travelerInput || 'Me, Friend';
+                    }
+                });
+
+                watch([itinerary, rate, creditCards, expenses, travelerInput], () => {
+                    const data = {
+                        itinerary: itinerary.value,
+                        rate: rate.value,
+                        creditCards: creditCards.value,
+                        expenses: expenses.value,
+                        travelerInput: travelerInput.value
+                    };
+                    localStorage.setItem('tokyoTripDataNordic', JSON.stringify(data));
+                }, { deep: true });
+
+                const resetData = () => {
+                    if(confirm('Clear all data?')) {
+                        localStorage.removeItem('tokyoTripDataNordic');
+                        location.reload();
+                    }
+                }
+
+                return {
+                    currentTab,
+                    // Schedule
+                    currentDayIndex, itinerary, addDay, addEvent, removeEvent, getMapLink,
+                    // Currency
+                    rate, jpyAmount, creditCards, sortedCards, calculateCost,
+                    // Split
+                    travelerInput, travelers, expenses, newExpense, addExpense, totalExpense, getBalance, updateTravelers,
+                    resetData
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>
